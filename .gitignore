@@ -19,4 +19,5 @@ htmlcov/
 # Local data and generated files
 data/*
 !data/.gitkeep
+data/chroma_db/
 *.log
