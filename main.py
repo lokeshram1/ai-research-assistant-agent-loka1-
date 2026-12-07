@@ -2,6 +2,8 @@
 
 from fastapi import FastAPI
 
+from app.api.upload import router as upload_router
+
 app = FastAPI(
     title="AI Research Assistant",
     description="An API for an AI-powered research assistant.",
@@ -13,3 +15,6 @@ app = FastAPI(
 async def health() -> dict[str, str]:
     """Report that the API process is running."""
     return {"status": "ok"}
+
+
+app.include_router(upload_router)

@@ -1,6 +1,10 @@
 fastapi
 uvicorn[standard]
+python-multipart
+PyMuPDF
 anthropic
 langgraph
 chromadb
 streamlit
+httpx
+pytest
