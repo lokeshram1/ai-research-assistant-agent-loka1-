@@ -1,54 +1,94 @@
 # AI Research Assistant
 
-A Python project for an AI research assistant built around FastAPI, Anthropic's
-Claude API, LangGraph, ChromaDB, and Streamlit. The API currently provides a
-health check and a modular PDF text ingestion endpoint. AI workflows,
-embeddings, vector storage, and user interface features are not implemented.
+A local research assistant for uploading PDFs, searching their contents, and getting grounded answers with page-level sources and deterministic citation-reference checks.
 
-## Project layout
+## Architecture
 
 ```text
-.
-├── app/
-│   ├── agent/        # Future LangGraph workflows
-│   ├── api/          # API routers, including PDF upload
-│   ├── core/         # Future settings and shared application setup
-│   ├── schemas/      # API response models
-│   ├── services/     # PDF validation and extraction logic
-│   └── vectorstore/  # Future ChromaDB integration
-├── data/             # Local development data (ignored by Git)
-├── main.py           # FastAPI application entry point
-├── requirements.txt  # Python runtime dependencies
-├── tests/            # Service and API tests
-└── .gitignore        # Files excluded from version control
+Streamlit UI
+  ├─ Upload workflow: PyMuPDF → page-aware chunking → Sentence Transformers → ChromaDB
+  └─ Question workflow: LangGraph → semantic search → context builder → OpenAI Responses API
+                                                      └→ citation verification against retrieved chunks
+
+FastAPI
+  ├─ GET /health
+  └─ POST /upload (PDF extraction API)
 ```
 
-AI workflows, embeddings, ChromaDB integration, and Streamlit functionality
-remain future work.
+The Streamlit UI uses the existing backend services directly. It does not duplicate PDF extraction, chunking, embedding, retrieval, RAG generation, or citation validation. The FastAPI upload endpoint remains available for extraction-only integrations.
 
-## Run the API
+## Tech stack
 
-Use Python 3.11 or newer. In a virtual environment, install dependencies with
-`pip install -r requirements.txt`, then start the development server with:
+- Python 3.11+
+- FastAPI and Uvicorn
+- PyMuPDF for PDF validation and text extraction
+- Sentence Transformers (`all-MiniLM-L6-v2`) for local CPU embeddings
+- ChromaDB for persistent local vector storage
+- LangGraph for RAG workflow orchestration
+- OpenAI Python SDK and Responses API for answer generation
+- Streamlit for the user interface
+- Pytest for automated tests
 
-```bash
+## Installation
+
+Create and activate a virtual environment, then install the declared dependencies:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+The embedding model may be downloaded the first time the upload workflow initializes it. Inference uses the CPU by default.
+
+## Environment configuration
+
+Copy `.env.example` to `.env` and set `OPENAI_API_KEY` to your own key. The `.env` file is ignored by Git; do not commit it.
+
+```dotenv
+OPENAI_API_KEY=your_api_key_here
+OPENAI_MODEL=gpt-6-luna
+OPENAI_MAX_OUTPUT_TOKENS=1000
+```
+
+The model and output-token settings have defaults. Optional settings include `EMBEDDING_MODEL_NAME` and `CHROMA_DB_PATH`; by default, ChromaDB data is stored in `data/chroma_db/`. Operating-system environment variables take precedence over `.env` values.
+
+## Run the applications
+
+Run the Streamlit interface from the project root:
+
+```powershell
+streamlit run streamlit_app.py
+```
+
+To run the FastAPI service separately, use another terminal:
+
+```powershell
 uvicorn main:app --reload
 ```
 
-The health endpoint is available at `http://127.0.0.1:8000/health`. Upload one
-or more files to `POST http://127.0.0.1:8000/upload` using multipart form data
-with the field name `files`. The response contains `documents` with each
-filename, page count, page number, and extracted text, plus an `errors` list
-for files that could not be processed. One file's failure does not discard
-other successful documents. Each PDF is limited to 20 MB (20,000,000 bytes),
-and at most 10 files are processed per request; additional files receive a
-`too_many_files` error. Oversized files receive a `file_too_large` error.
-Interactive API documentation is available at
-`http://127.0.0.1:8000/docs`.
+FastAPI health check: `http://127.0.0.1:8000/health`
+
+PDF extraction endpoint: `POST http://127.0.0.1:8000/upload` with multipart field `files`
+
+Interactive API docs: `http://127.0.0.1:8000/docs`
+
+## Use the Streamlit interface
+
+1. Choose one or more PDF files and select **Process PDFs**. The UI extracts text, creates page-preserving chunks, generates embeddings, and stores them in ChromaDB. Successful files and per-file errors are shown separately.
+2. Enter a research question and select **Ask**. The LangGraph workflow searches stored chunks and produces an answer from retrieved context.
+3. Review the answer, source filename/page/chunk references, and citation-reference verification. Invalid or missing references include details when present.
+
+Each PDF is limited to 20,000,000 bytes and at most 10 files are processed per batch. Invalid, corrupted, and text-empty PDFs receive per-file errors. Questions require at least one indexed chunk. ChromaDB data persists locally between runs.
+
+Citation verification checks that structured filename, page, and chunk references match retrieved chunks. It does not independently prove that every factual statement in the generated answer is supported by those chunks.
 
 ## Run tests
 
-With the dependencies installed, run `pytest` from the project root. Tests
-cover multi-page extraction, page numbering, valid and invalid uploads, empty
-and corrupted PDFs, oversized files, the per-request file limit, and
-preservation of the health endpoint.
+From the project root:
+
+```powershell
+pytest -q
+```
+
+Tests cover PDF extraction and upload limits, chunking, embeddings, ChromaDB storage, semantic search, RAG and graph orchestration, citation verification, and the Streamlit upload/question workflow helpers. OpenAI generation and expensive embedding work are mocked in tests; the suite makes no paid API calls.

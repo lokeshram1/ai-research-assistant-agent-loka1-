@@ -2,11 +2,11 @@
 
 from fastapi import APIRouter, File, UploadFile
 
+from app.core.upload_limits import MAX_FILES_PER_REQUEST
 from app.schemas.pdf import PdfFileError, UploadResponse
 from app.services.pdf_processing import MAX_PDF_SIZE_BYTES, PdfProcessingError, process_pdf
 
 router = APIRouter(tags=["documents"])
-MAX_FILES_PER_REQUEST = 10
 
 
 @router.post("/upload", response_model=UploadResponse)
