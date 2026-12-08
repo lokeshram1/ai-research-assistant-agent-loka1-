@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Protocol
 
 from app.schemas.rag import RAGResponse, SourceReference
@@ -60,14 +61,30 @@ class RAGService:
         self._validate_top_k(result_limit)
 
         search_response = self.search_service.search(normalized_question, top_k=result_limit)
-        if not search_response.results:
+        return self.answer_from_results(normalized_question, search_response.results)
+
+    def answer_from_results(
+        self,
+        question: str,
+        results: Sequence[SearchResult],
+    ) -> RAGResponse:
+        """Generate a grounded response from already-retrieved results.
+
+        This method lets graph orchestration separate retrieval and generation
+        without repeating either search or the context/LLM preparation logic.
+        """
+        normalized_question = question.strip()
+        if not normalized_question:
+            raise ValueError("question must not be empty or whitespace-only.")
+
+        if not results:
             return RAGResponse(
                 question=normalized_question,
                 answer=NO_INFORMATION_ANSWER,
                 sources=[],
             )
 
-        context = self.context_builder.build_context(search_response.results)
+        context = self.context_builder.build_context(results)
         prompt = (
             f"Question:\n{normalized_question}\n\n"
             f"Retrieved document passages:\n{context}"
@@ -82,7 +99,7 @@ class RAGService:
         return RAGResponse(
             question=normalized_question,
             answer=generated_answer,
-            sources=self._build_sources(search_response.results),
+            sources=self._build_sources(list(results)),
         )
 
     @staticmethod
