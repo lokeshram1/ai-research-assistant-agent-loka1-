@@ -107,6 +107,7 @@ class LLMService:
         self,
         prompt: str,
         max_output_tokens: int | None = None,
+        instructions: str | None = None,
     ) -> str:
         """Generate and return text for a non-empty user prompt."""
         if not prompt or not prompt.strip():
@@ -116,11 +117,14 @@ class LLMService:
         self._validate_max_output_tokens(token_limit)
 
         try:
-            response = self.client.responses.create(
-                model=self.model,
-                input=prompt,
-                max_output_tokens=token_limit,
-            )
+            request: dict[str, object] = {
+                "model": self.model,
+                "input": prompt,
+                "max_output_tokens": token_limit,
+            }
+            if instructions is not None:
+                request["instructions"] = instructions
+            response = self.client.responses.create(**request)
         except AuthenticationError:
             raise LLMAuthenticationError("OpenAI authentication failed. Check OPENAI_API_KEY.") from None
         except RateLimitError:

@@ -78,6 +78,15 @@ def test_correct_prompt_is_passed_to_responses_api() -> None:
     assert responses.calls[0]["input"] == "Keep this prompt unchanged. "
 
 
+def test_instructions_are_forwarded_to_responses_api() -> None:
+    responses = FakeResponses(result=SimpleNamespace(output_text="Answer"))
+    service = LLMService(client=FakeClient(responses))
+
+    service.generate_response("Prompt", instructions="Use only supplied evidence.")
+
+    assert responses.calls[0]["instructions"] == "Use only supplied evidence."
+
+
 def test_configured_model_and_output_token_limit_are_used(monkeypatch) -> None:
     monkeypatch.setenv("OPENAI_MODEL", "gpt-test-model")
     monkeypatch.setenv("OPENAI_MAX_OUTPUT_TOKENS", "321")
