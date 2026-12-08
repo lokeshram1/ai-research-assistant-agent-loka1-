@@ -55,7 +55,8 @@ The model and output-token settings have defaults. Optional settings include `EM
 
 ## Run the applications
 
-Run the Streamlit interface from the project root:
+Run the Streamlit interface from the project root. This version is intended for
+a single-user local environment, not public multi-user deployment:
 
 ```powershell
 streamlit run streamlit_app.py
@@ -75,11 +76,13 @@ Interactive API docs: `http://127.0.0.1:8000/docs`
 
 ## Use the Streamlit interface
 
-1. Choose one or more PDF files and select **Process PDFs**. The UI extracts text, creates page-preserving chunks, generates embeddings, and stores them in ChromaDB. Successful files and per-file errors are shown separately.
-2. Enter a research question and select **Ask**. The LangGraph workflow searches stored chunks and produces an answer from retrieved context.
-3. Review the answer, source filename/page/chunk references, and citation-reference verification. Invalid or missing references include details when present.
+1. In the sidebar, enter an optional API key and choose a verified text model or enter a custom model ID. The key remains in active Streamlit session memory only. **Clear API Key** removes it; with the field blank, the app uses `OPENAI_API_KEY` from the process environment or `.env`.
+2. Select **Test Connection** to send a minimal Responses API request with the selected model. This calls OpenAI and may incur a small usage charge. Automated tests mock this request.
+3. In **Document library**, choose PDFs and select **Index PDFs**. The UI extracts text, creates page-preserving chunks, generates embeddings, and stores them in ChromaDB. Successful files and per-file errors are shown separately.
+4. In **Research chat**, ask a question and review the answer, source filename/page/chunk references, and citation-reference verification. Follow-ups use a bounded excerpt of the latest exchange when the question is ambiguous. **Clear Chat** removes the current conversation from the active session.
+5. To remove a PDF, select **Delete** and confirm. Newly indexed files have unique document IDs, so deletion removes only their chunks. Existing records without reliable IDs remain visible but cannot be deleted from the UI.
 
-Each PDF is limited to 20,000,000 bytes and at most 10 files are processed per batch. Invalid, corrupted, and text-empty PDFs receive per-file errors. Questions require at least one indexed chunk. ChromaDB data persists locally between runs.
+Each PDF is limited to 20,000,000 bytes and at most 10 files are processed per batch. Invalid, corrupted, and text-empty PDFs receive per-file errors. Questions require at least one indexed chunk. ChromaDB data persists locally between runs. This local version does not provide authentication or per-user document isolation.
 
 Citation verification checks that structured filename, page, and chunk references match retrieved chunks. It does not independently prove that every factual statement in the generated answer is supported by those chunks.
 

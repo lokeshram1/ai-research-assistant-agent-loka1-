@@ -3,8 +3,10 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
+from uuid import uuid4
 
 from app.core.upload_limits import MAX_FILES_PER_REQUEST
+from app.schemas.document import StoredDocument
 from app.services.embedding_service import EmbeddingService
 from app.services.pdf_processing import MAX_PDF_SIZE_BYTES, PdfProcessingError, process_pdf
 from app.services.text_chunking import chunk_documents
@@ -26,6 +28,7 @@ class IngestionSuccess:
     """Summary for a PDF fully added to the searchable collection."""
 
     filename: str
+    document_id: str
     page_count: int
     chunk_count: int
 
@@ -55,8 +58,14 @@ class DocumentIngestionService:
         embedding_service: EmbeddingService | None = None,
         vector_store: VectorStore | None = None,
     ) -> None:
-        self.embedding_service = embedding_service or EmbeddingService()
+        self.embedding_service = embedding_service
         self.vector_store = vector_store or VectorStore()
+
+    def _get_embedding_service(self) -> EmbeddingService:
+        """Initialize the CPU model only when a valid PDF is ready to embed."""
+        if self.embedding_service is None:
+            self.embedding_service = EmbeddingService()
+        return self.embedding_service
 
     def ingest_uploads(self, uploads: Sequence[UploadedPdf]) -> IngestionResponse:
         """Ingest at most ten files, reading no more than the PDF size limit per file."""
@@ -93,11 +102,21 @@ class DocumentIngestionService:
                         "empty_pdf", "The PDF contains no extractable text."
                     )
 
-                embedded_chunks = self.embedding_service.embed_chunks(chunks)
+                document_id = str(uuid4())
+                embedded_chunks = [
+                    item.model_copy(
+                        update={
+                            "document_id": document_id,
+                            "document_page_count": document.page_count,
+                        }
+                    )
+                    for item in self._get_embedding_service().embed_chunks(chunks)
+                ]
                 self.vector_store.add_chunks(embedded_chunks)
                 response.successes.append(
                     IngestionSuccess(
                         filename=filename,
+                        document_id=document_id,
                         page_count=document.page_count,
                         chunk_count=len(chunks),
                     )
@@ -121,3 +140,11 @@ class DocumentIngestionService:
     def count_chunks(self) -> int:
         """Return the number of stored text chunks."""
         return self.vector_store.count()
+
+    def list_documents(self) -> list[StoredDocument]:
+        """Return indexed document summaries for the management view."""
+        return self.vector_store.list_documents()
+
+    def delete_document(self, document_id: str) -> int:
+        """Remove chunks for an identified document and leave other records intact."""
+        return self.vector_store.delete_document(document_id)

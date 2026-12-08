@@ -135,3 +135,20 @@ def test_graph_top_k_can_be_overridden_at_construction() -> None:
     graph.invoke({"question": "Question"})
 
     assert search.calls == [("Question", 2)]
+
+
+def test_graph_uses_standalone_followup_query_but_keeps_original_question_for_answer() -> None:
+    graph, search, llm = make_graph([make_result()])
+    question = "What about its limitations?"
+    history = [
+        {"role": "user", "content": "What benefits did the trial report?"},
+        {"role": "assistant", "content": "The trial reported improved outcomes."},
+    ]
+
+    state = graph.invoke({"question": question, "conversation_history": history})
+
+    assert search.calls[0][0] != question
+    assert "Prior question: What benefits did the trial report?" in search.calls[0][0]
+    assert state["question"] == question
+    assert f"Current question:\n{question}" in llm.calls[0][0]
+    assert state["retrieval_query"] == search.calls[0][0]

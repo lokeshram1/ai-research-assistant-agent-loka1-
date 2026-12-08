@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from app.schemas.chunk import TextChunk
+from app.schemas.document import StoredDocument
 from app.schemas.embedding import EmbeddedChunk
 from app.schemas.search import SearchResult
 
@@ -53,6 +54,12 @@ class VectorStore:
                     "page_number": item.chunk.page_number,
                     "chunk_index": item.chunk.chunk_index,
                     "token_count": item.chunk.token_count,
+                    **({"document_id": item.document_id} if item.document_id is not None else {}),
+                    **(
+                        {"document_page_count": item.document_page_count}
+                        if item.document_page_count is not None
+                        else {}
+                    ),
                 }
                 for item in chunks
             ],
@@ -82,11 +89,84 @@ class VectorStore:
             token_count=metadata["token_count"],
             text=stored_text,
         )
-        return EmbeddedChunk(chunk=chunk, embedding=[float(value) for value in stored_embedding])
+        return EmbeddedChunk(
+            chunk=chunk,
+            embedding=[float(value) for value in stored_embedding],
+            document_id=metadata.get("document_id"),
+            document_page_count=metadata.get("document_page_count"),
+        )
 
     def count(self) -> int:
         """Return the number of records in the collection."""
         return self._collection.count()
+
+    def list_documents(self) -> list[StoredDocument]:
+        """Group records by reliable document ID, retaining legacy records safely."""
+        records = self._collection.get(include=["metadatas"])
+        groups: dict[tuple[str, str], dict[str, object]] = {}
+
+        for metadata in records["metadatas"] or []:
+            metadata = metadata or {}
+            filename = str(metadata.get("filename") or "Unknown filename")
+            document_id = metadata.get("document_id")
+            group_key = ("document", str(document_id)) if document_id else ("legacy", filename)
+            group = groups.setdefault(
+                group_key,
+                {
+                    "document_id": str(document_id) if document_id else None,
+                    "filename": filename,
+                    "pages": set(),
+                    "page_counts": set(),
+                    "chunk_count": 0,
+                },
+            )
+            pages = group["pages"]
+            page_counts = group["page_counts"]
+            assert isinstance(pages, set) and isinstance(page_counts, set)
+            if metadata.get("page_number") is not None:
+                pages.add(int(metadata["page_number"]))
+            if metadata.get("document_page_count") is not None:
+                page_counts.add(int(metadata["document_page_count"]))
+            group["chunk_count"] = int(group["chunk_count"]) + 1
+
+        summaries: list[StoredDocument] = []
+        for group in groups.values():
+            page_counts = group["page_counts"]
+            pages = group["pages"]
+            assert isinstance(page_counts, set) and isinstance(pages, set)
+            document_id = group["document_id"]
+            summaries.append(
+                StoredDocument(
+                    document_id=document_id,
+                    filename=str(group["filename"]),
+                    page_count=max(page_counts) if page_counts else len(pages),
+                    chunk_count=int(group["chunk_count"]),
+                    deletable=document_id is not None,
+                )
+            )
+
+        return sorted(
+            summaries,
+            key=lambda item: (item.filename.casefold(), item.document_id or ""),
+        )
+
+    def delete_document(self, document_id: str) -> int:
+        """Delete only chunks tagged with the exact reliable document ID."""
+        if not document_id or not document_id.strip():
+            raise ValueError("document_id must not be empty.")
+
+        records = self._collection.get(
+            where={"document_id": document_id},
+            include=["metadatas"],
+        )
+        ids = [
+            record_id
+            for record_id, metadata in zip(records["ids"], records["metadatas"], strict=True)
+            if metadata and metadata.get("document_id") == document_id
+        ]
+        if ids:
+            self._collection.delete(ids=ids)
+        return len(ids)
 
     def query_by_embedding(self, embedding: Sequence[float], top_k: int = 5) -> list[SearchResult]:
         """Query the existing collection and return matches in Chroma's order.

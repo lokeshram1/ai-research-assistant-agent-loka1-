@@ -69,6 +69,8 @@ def test_upload_runs_existing_extraction_chunking_embedding_and_storage() -> Non
     assert len(store.records) == 1
     assert store.records[0].chunk.filename == "paper.pdf"
     assert store.records[0].chunk.page_number == 1
+    assert store.records[0].document_id == result.successes[0].document_id
+    assert store.records[0].document_page_count == 1
 
 
 def test_invalid_pdf_is_reported_without_failing_other_uploads() -> None:

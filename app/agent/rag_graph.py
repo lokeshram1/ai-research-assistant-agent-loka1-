@@ -1,11 +1,13 @@
 """LangGraph orchestration for the existing source-grounded RAG workflow."""
 
+from collections.abc import Mapping
 from typing import NotRequired, Required, TypedDict
 
 from langgraph.graph import END, StateGraph
 
 from app.schemas.rag import CitationVerificationResult, SourceReference
 from app.schemas.search import SearchResult
+from app.services.query_rewriter import build_standalone_retrieval_query
 from app.services.rag_service import DEFAULT_TOP_K, RAGService
 
 
@@ -14,6 +16,8 @@ class RAGGraphState(TypedDict):
 
     question: Required[str]
     results: NotRequired[list[SearchResult]]
+    conversation_history: NotRequired[list[dict[str, str]]]
+    retrieval_query: NotRequired[str]
     answer: NotRequired[str]
     sources: NotRequired[list[SourceReference]]
     verification: NotRequired[CitationVerificationResult]
@@ -34,17 +38,27 @@ def build_rag_graph(
         if not isinstance(question, str) or not question.strip():
             raise ValueError("question must not be empty or whitespace-only.")
         normalized_question = question.strip()
-        search_response = service.search_service.search(
+        history: list[Mapping[str, str]] = state.get("conversation_history", [])
+        retrieval_query = state.get("retrieval_query") or build_standalone_retrieval_query(
             normalized_question,
-            top_k=result_limit,
+            history,
         )
-        return {"question": normalized_question, "results": search_response.results}
+        search_response = service.search_service.search(retrieval_query, top_k=result_limit)
+        return {
+            "question": normalized_question,
+            "retrieval_query": retrieval_query,
+            "results": search_response.results,
+        }
 
     def route_after_retrieval(state: RAGGraphState) -> str:
         return "generate_answer" if state.get("results") else "no_results"
 
     def generate_answer(state: RAGGraphState) -> dict[str, object]:
-        response = service.answer_from_results(state["question"], state["results"])
+        response = service.answer_from_results(
+            state["question"],
+            state["results"],
+            state.get("conversation_history", []),
+        )
         return {
             "answer": response.answer,
             "sources": response.sources,
@@ -52,7 +66,9 @@ def build_rag_graph(
         }
 
     def return_no_results(state: RAGGraphState) -> dict[str, object]:
-        response = service.answer_from_results(state["question"], [])
+        response = service.answer_from_results(
+            state["question"], [], state.get("conversation_history", [])
+        )
         return {
             "answer": response.answer,
             "sources": response.sources,

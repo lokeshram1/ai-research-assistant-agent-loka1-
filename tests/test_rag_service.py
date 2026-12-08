@@ -192,5 +192,24 @@ def test_grounding_instructions_are_sent_to_llm() -> None:
     assert "insufficient" in instructions
 
 
+def test_followup_history_is_context_only_and_original_question_is_preserved() -> None:
+    result = make_result(text="The trial reported mild adverse effects.")
+    llm = FakeLLMService("There were mild adverse effects.")
+    history = [
+        {"role": "user", "content": "Summarize the trial results."},
+        {"role": "assistant", "content": "It reported reduced symptoms."},
+    ]
+
+    response = RAGService(FakeSearchService([result]), llm).answer_from_results(
+        "What about its limitations?", [result], history
+    )
+
+    assert response.question == "What about its limitations?"
+    assert "Current question:\nWhat about its limitations?" in llm.calls[0][0]
+    assert "Recent conversation (for interpreting the question only)" in llm.calls[0][0]
+    assert "It reported reduced symptoms." in llm.calls[0][0]
+    assert result.chunk.text in llm.calls[0][0]
+
+
 def test_context_builder_handles_empty_search_results() -> None:
     assert ContextBuilder().build_context([]) == ""

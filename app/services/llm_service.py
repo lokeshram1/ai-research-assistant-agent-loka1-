@@ -72,8 +72,11 @@ class LLMService:
         model: str | None = None,
         max_output_tokens: int | None = None,
         env_file: str | os.PathLike[str] | None = None,
+        api_key: str | None = None,
+        load_environment: bool = True,
     ) -> None:
-        load_local_environment(env_file)
+        if load_environment:
+            load_local_environment(env_file)
         self.model = model or os.getenv("OPENAI_MODEL", DEFAULT_MODEL)
         if max_output_tokens is None:
             max_output_tokens = self._configured_max_output_tokens()
@@ -81,10 +84,10 @@ class LLMService:
         self.max_output_tokens = max_output_tokens
 
         if client is None:
-            api_key = os.getenv("OPENAI_API_KEY")
-            if not api_key or not api_key.strip():
+            effective_api_key = api_key if api_key and api_key.strip() else os.getenv("OPENAI_API_KEY")
+            if not effective_api_key or not effective_api_key.strip():
                 raise MissingAPIKeyError("OPENAI_API_KEY is not configured.")
-            client = OpenAI(api_key=api_key)
+            client = OpenAI(api_key=effective_api_key)
         self.client = client
 
     @staticmethod

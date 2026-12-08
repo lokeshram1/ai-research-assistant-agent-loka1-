@@ -4,7 +4,12 @@ import pytest
 
 from app.schemas.rag import CitationVerificationResult, SourceReference
 from app.ui.presentation import build_answer_display
-from app.ui.workflows import NoDocumentsAvailableError, submit_question
+from app.ui.workflows import (
+    NoDocumentsAvailableError,
+    clear_api_key,
+    clear_chat_history,
+    submit_question,
+)
 
 
 class FakeGraph:
@@ -26,7 +31,38 @@ def test_question_submission_invokes_graph_and_normalizes_question() -> None:
     result = submit_question("  What did the paper find?  ", 3, graph)
 
     assert result["answer"] == "Grounded response."
-    assert graph.calls == [{"question": "What did the paper find?"}]
+    assert graph.calls == [{"question": "What did the paper find?", "conversation_history": []}]
+
+
+def test_question_submission_passes_history_for_followups() -> None:
+    graph = FakeGraph()
+    history = [
+        {"role": "user", "content": "Summarize this study."},
+        {"role": "assistant", "content": "It studied a new treatment."},
+    ]
+
+    submit_question("What about the limitations?", 2, graph, history)
+
+    assert graph.calls[0]["question"] == "What about the limitations?"
+    assert graph.calls[0]["conversation_history"] == history
+
+
+def test_clear_chat_removes_only_chat_transcript() -> None:
+    state = {"chat_messages": [{"role": "user", "content": "Question"}], "openai_key_input": "key"}
+
+    clear_chat_history(state)
+
+    assert state["chat_messages"] == []
+    assert state["openai_key_input"] == "key"
+
+
+def test_clear_api_key_clears_session_widget_and_connection_status() -> None:
+    state = {"openai_key_input": "session-secret", "connection_status": (True, "Connected")}
+
+    clear_api_key(state)
+
+    assert state["openai_key_input"] == ""
+    assert "connection_status" not in state
 
 
 @pytest.mark.parametrize("question", ["", "  ", "\n"])

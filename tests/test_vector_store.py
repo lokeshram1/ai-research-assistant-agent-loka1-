@@ -75,3 +75,67 @@ def test_upsert_does_not_duplicate_same_chunk_id(vector_store) -> None:
 def test_empty_batch_is_safe(vector_store) -> None:
     assert vector_store.add_chunks([]) == []
     assert vector_store.count() == 0
+
+
+def test_lists_documents_with_page_and_chunk_counts(vector_store) -> None:
+    chunk_a1 = make_embedded_chunk("Source one", 0).model_copy(
+        update={"document_id": "doc-a", "document_page_count": 9}
+    )
+    chunk_a2 = make_embedded_chunk("Source two", 1).model_copy(
+        update={"document_id": "doc-a", "document_page_count": 9}
+    )
+    chunk_b = make_embedded_chunk("Other file", 0).model_copy(
+        update={
+            "chunk": make_embedded_chunk("Other file", 0).chunk.model_copy(
+                update={"filename": "other.pdf"}
+            ),
+            "document_id": "doc-b",
+            "document_page_count": 4,
+        }
+    )
+    vector_store.add_chunks([chunk_a1, chunk_a2, chunk_b])
+
+    documents = vector_store.list_documents()
+
+    assert [(doc.document_id, doc.filename, doc.page_count, doc.chunk_count, doc.deletable) for doc in documents] == [
+        ("doc-b", "other.pdf", 4, 1, True),
+        ("doc-a", "study.pdf", 9, 2, True),
+    ]
+
+
+def test_delete_document_removes_only_records_with_that_id(vector_store) -> None:
+    same_name_a = make_embedded_chunk("A", 0).model_copy(
+        update={"document_id": "doc-a", "document_page_count": 1}
+    )
+    same_name_b = make_embedded_chunk("B", 0).model_copy(
+        update={"document_id": "doc-b", "document_page_count": 1}
+    )
+    unrelated = make_embedded_chunk("C", 0).model_copy(
+        update={
+            "chunk": make_embedded_chunk("C", 0).chunk.model_copy(update={"filename": "other.pdf"}),
+            "document_id": "doc-c",
+            "document_page_count": 1,
+        }
+    )
+    vector_store.add_chunks([same_name_a, same_name_b, unrelated])
+
+    deleted = vector_store.delete_document("doc-a")
+
+    assert deleted == 1
+    assert vector_store.count() == 2
+    remaining = vector_store.list_documents()
+    assert {item.document_id for item in remaining} == {"doc-b", "doc-c"}
+    assert vector_store.delete_document("not-a-document") == 0
+
+
+def test_legacy_records_without_document_ids_are_listed_but_not_deletable(vector_store) -> None:
+    legacy = make_embedded_chunk("Legacy record")
+    vector_store.add_chunks([legacy])
+
+    documents = vector_store.list_documents()
+
+    assert len(documents) == 1
+    assert documents[0].document_id is None
+    assert documents[0].deletable is False
+    assert vector_store.delete_document("study.pdf") == 0
+    assert vector_store.count() == 1

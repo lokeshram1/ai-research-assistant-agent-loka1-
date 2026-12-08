@@ -16,3 +16,5 @@ class EmbeddedChunk(BaseModel):
         max_length=EMBEDDING_DIMENSION,
         description="all-MiniLM-L6-v2 embedding vector (384 dimensions).",
     )
+    document_id: str | None = None
+    document_page_count: int | None = Field(default=None, ge=1)
