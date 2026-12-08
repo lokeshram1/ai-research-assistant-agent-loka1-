@@ -3,6 +3,8 @@ uvicorn[standard]
 python-multipart
 PyMuPDF
 sentence-transformers
+openai
+python-dotenv
 anthropic
 langgraph
 chromadb

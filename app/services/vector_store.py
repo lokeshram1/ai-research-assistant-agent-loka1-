@@ -9,6 +9,7 @@ from typing import Any
 
 from app.schemas.chunk import TextChunk
 from app.schemas.embedding import EmbeddedChunk
+from app.schemas.search import SearchResult
 
 COLLECTION_NAME = "research_documents"
 DEFAULT_STORAGE_PATH = Path(__file__).resolve().parents[2] / "data" / "chroma_db"
@@ -86,3 +87,41 @@ class VectorStore:
     def count(self) -> int:
         """Return the number of records in the collection."""
         return self._collection.count()
+
+    def query_by_embedding(self, embedding: Sequence[float], top_k: int = 5) -> list[SearchResult]:
+        """Query the existing collection and return matches in Chroma's order.
+
+        The returned distance is passed through unchanged from ChromaDB. The
+        collection created here uses Chroma's default L2 metric, where smaller
+        distances indicate closer vectors; distance is not a similarity score.
+        """
+        if top_k < 1:
+            raise ValueError("top_k must be at least 1.")
+        if self.count() == 0:
+            return []
+
+        response = self._collection.query(
+            query_embeddings=[list(embedding)],
+            n_results=top_k,
+            include=["documents", "metadatas", "distances"],
+        )
+        ids = response["ids"][0]
+        documents = response["documents"][0]
+        metadatas = response["metadatas"][0]
+        distances = response["distances"][0]
+
+        matches: list[SearchResult] = []
+        for record_id, text, metadata, distance in zip(
+            ids, documents, metadatas, distances, strict=True
+        ):
+            chunk = TextChunk(
+                chunk_id=record_id,
+                filename=metadata["filename"],
+                page_number=metadata["page_number"],
+                chunk_index=metadata["chunk_index"],
+                token_count=metadata["token_count"],
+                text=text,
+            )
+            matches.append(SearchResult(chunk=chunk, distance=float(distance)))
+
+        return matches

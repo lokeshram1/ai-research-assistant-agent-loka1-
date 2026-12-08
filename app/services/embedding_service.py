@@ -73,7 +73,20 @@ class EmbeddingService:
         if not chunks:
             return []
 
-        texts = [chunk.text for chunk in chunks]
+        vectors = self._encode_texts([chunk.text for chunk in chunks])
+        return [
+            EmbeddedChunk(chunk=chunk, embedding=vector)
+            for chunk, vector in zip(chunks, vectors, strict=True)
+        ]
+
+    def embed_query(self, query: str) -> list[float]:
+        """Encode one search query with the same model and settings as chunks."""
+        if not query.strip():
+            raise ValueError("query must not be empty or whitespace-only.")
+        return self._encode_texts([query])[0]
+
+    def _encode_texts(self, texts: Sequence[str]) -> list[list[float]]:
+        """Run and validate model output for an ordered batch of texts."""
         vectors = self.model.encode(
             texts,
             batch_size=self.batch_size,
@@ -81,21 +94,16 @@ class EmbeddingService:
             show_progress_bar=False,
         )
         rows = vectors.tolist() if hasattr(vectors, "tolist") else list(vectors)
-        if len(rows) != len(chunks):
+        if len(rows) != len(texts):
             raise ValueError("The embedding model returned a different number of vectors than inputs.")
 
-        results: list[EmbeddedChunk] = []
-        for chunk, row in zip(chunks, rows, strict=True):
+        normalized_vectors: list[list[float]] = []
+        for row in rows:
             vector = row.tolist() if hasattr(row, "tolist") else list(row)
             if len(vector) != EMBEDDING_DIMENSION:
                 raise ValueError(
                     f"Expected {EMBEDDING_DIMENSION}-dimensional embeddings; got {len(vector)}."
                 )
-            results.append(
-                EmbeddedChunk(
-                    chunk=chunk,
-                    embedding=[float(value) for value in vector],
-                )
-            )
+            normalized_vectors.append([float(value) for value in vector])
 
-        return results
+        return normalized_vectors
