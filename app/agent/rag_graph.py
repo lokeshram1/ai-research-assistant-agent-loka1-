@@ -4,7 +4,7 @@ from typing import NotRequired, Required, TypedDict
 
 from langgraph.graph import END, StateGraph
 
-from app.schemas.rag import SourceReference
+from app.schemas.rag import CitationVerificationResult, SourceReference
 from app.schemas.search import SearchResult
 from app.services.rag_service import DEFAULT_TOP_K, RAGService
 
@@ -16,6 +16,7 @@ class RAGGraphState(TypedDict):
     results: NotRequired[list[SearchResult]]
     answer: NotRequired[str]
     sources: NotRequired[list[SourceReference]]
+    verification: NotRequired[CitationVerificationResult]
 
 
 def build_rag_graph(
@@ -44,11 +45,19 @@ def build_rag_graph(
 
     def generate_answer(state: RAGGraphState) -> dict[str, object]:
         response = service.answer_from_results(state["question"], state["results"])
-        return {"answer": response.answer, "sources": response.sources}
+        return {
+            "answer": response.answer,
+            "sources": response.sources,
+            "verification": response.verification,
+        }
 
     def return_no_results(state: RAGGraphState) -> dict[str, object]:
         response = service.answer_from_results(state["question"], [])
-        return {"answer": response.answer, "sources": response.sources}
+        return {
+            "answer": response.answer,
+            "sources": response.sources,
+            "verification": response.verification,
+        }
 
     graph = StateGraph(RAGGraphState)
     graph.add_node("retrieve", retrieve)

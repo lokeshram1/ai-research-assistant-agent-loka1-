@@ -61,6 +61,7 @@ def test_graph_retrieves_and_generates_grounded_answer() -> None:
     state = graph.invoke({"question": "What improvement was reported?"})
 
     assert state["answer"] == "Grounded answer."
+    assert state["verification"].status == "verified"
     assert len(state["results"]) == 1
     assert search.calls == [("What improvement was reported?", 4)]
     assert len(llm.calls) == 1
@@ -74,6 +75,7 @@ def test_no_results_route_returns_fallback_without_calling_llm() -> None:
 
     assert state["answer"] == NO_INFORMATION_ANSWER
     assert state["sources"] == []
+    assert state["verification"].status == "not_applicable"
     assert search.calls == [("Question with no matching documents", 4)]
     assert llm.calls == []
 

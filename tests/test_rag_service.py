@@ -75,6 +75,8 @@ def test_successful_rag_retrieves_context_and_generates_answer() -> None:
     assert isinstance(response, RAGResponse)
     assert response.question == "What did the study find?"
     assert response.answer == "The study reported a measurable improvement."
+    assert response.verification is not None
+    assert response.verification.status == "verified"
     assert search.calls == [("What did the study find?", DEFAULT_TOP_K)]
     assert "What did the study find?" in llm.calls[0][0]
     assert result.chunk.text in llm.calls[0][0]
@@ -148,6 +150,8 @@ def test_no_documents_or_no_search_matches_returns_without_openai_call() -> None
 
     assert response.answer == NO_INFORMATION_ANSWER
     assert response.sources == []
+    assert response.verification is not None
+    assert response.verification.status == "not_applicable"
     assert llm.calls == []
 
 

@@ -8,6 +8,7 @@ from typing import Protocol
 from app.schemas.rag import RAGResponse, SourceReference
 from app.schemas.search import SearchResponse, SearchResult
 from app.services.context_builder import ContextBuilder
+from app.services.citation_verification import CitationVerificationService
 from app.services.llm_service import EmptyModelResponseError, LLMService
 from app.services.search_service import SearchService
 
@@ -49,6 +50,7 @@ class RAGService:
         self.search_service = search_service if search_service is not None else SearchService()
         self.llm_service = llm_service if llm_service is not None else LLMService()
         self.context_builder = context_builder if context_builder is not None else ContextBuilder()
+        self.citation_verifier = CitationVerificationService()
         self.top_k = top_k
 
     def answer(self, question: str, top_k: int | None = None) -> RAGResponse:
@@ -78,28 +80,32 @@ class RAGService:
             raise ValueError("question must not be empty or whitespace-only.")
 
         if not results:
-            return RAGResponse(
-                question=normalized_question,
-                answer=NO_INFORMATION_ANSWER,
-                sources=[],
+            generated_answer = NO_INFORMATION_ANSWER
+        else:
+            context = self.context_builder.build_context(results)
+            prompt = (
+                f"Question:\n{normalized_question}\n\n"
+                f"Retrieved document passages:\n{context}"
             )
+            generated_answer = self.llm_service.generate_response(
+                prompt,
+                instructions=RAG_SYSTEM_INSTRUCTIONS,
+            )
+            if not isinstance(generated_answer, str) or not generated_answer.strip():
+                raise EmptyModelResponseError("The OpenAI response did not contain generated text.")
 
-        context = self.context_builder.build_context(results)
-        prompt = (
-            f"Question:\n{normalized_question}\n\n"
-            f"Retrieved document passages:\n{context}"
+        sources = self._build_sources(list(results))
+        verification = self.citation_verifier.verify(
+            generated_answer,
+            sources,
+            results,
+            insufficient_information=(not results and generated_answer == NO_INFORMATION_ANSWER),
         )
-        generated_answer = self.llm_service.generate_response(
-            prompt,
-            instructions=RAG_SYSTEM_INSTRUCTIONS,
-        )
-        if not isinstance(generated_answer, str) or not generated_answer.strip():
-            raise EmptyModelResponseError("The OpenAI response did not contain generated text.")
-
         return RAGResponse(
             question=normalized_question,
             answer=generated_answer,
-            sources=self._build_sources(list(results)),
+            sources=sources,
+            verification=verification,
         )
 
     @staticmethod
